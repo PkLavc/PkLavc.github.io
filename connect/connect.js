@@ -61,7 +61,7 @@
     });
   }
 
-  const LOTTIE_PLAYER_SRC = 'https://cdn.jsdelivr.net/npm/@lottiefiles/lottie-player@2.0.12/dist/lottie-player.js';
+  const LOTTIE_PLAYER_SRC = '/js/lottie-player.2.0.12.js';
   const LOTTIE_DIRECTORY = '/images/lottie/';
 
   function iconNameFor(anchor) {

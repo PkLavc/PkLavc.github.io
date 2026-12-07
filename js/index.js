@@ -1112,7 +1112,7 @@ function loadLottiePlayerAssets(forceReload) {
     return;
   }
 
-  var existingScript = document.querySelector('script[data-lottie-player-loader], script[src*="@lottiefiles/lottie-player"]');
+  var existingScript = document.querySelector('script[data-lottie-player-loader], script[src*="/js/lottie-player.2.0.12.js"]');
   if (existingScript && !forceReload) {
     return;
   }
@@ -1123,7 +1123,7 @@ function loadLottiePlayerAssets(forceReload) {
 
   var script = document.createElement('script');
   script.setAttribute('data-lottie-player-loader', 'true');
-  script.src = 'https://cdn.jsdelivr.net/npm/@lottiefiles/lottie-player@2.0.12/dist/lottie-player.js';
+  script.src = '/js/lottie-player.2.0.12.js';
   script.defer = true;
   document.head.appendChild(script);
 }
