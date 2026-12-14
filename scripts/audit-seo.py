@@ -24,10 +24,11 @@ import xml.etree.ElementTree as ET
 
 VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
 ROBOTS = ("Googlebot", "bingbot", "OAI-SearchBot", "ChatGPT-User", "Amzn-SearchBot", "Amzn-User")
-# Verified live HTTP 200 on 2026-09-08: this GitHub Pages project is served
-# independently of the portfolio artifact. Only this exact project route and
-# its descendants bypass the artifact-file check; unknown local paths do not.
-SEPARATELY_HOSTED_PROJECTS = ("/codepulse-monorepo/",)
+# Separately deployed GitHub Pages projects share the portfolio hostname.
+# CodePulse: verified HTTP 200 on 2026-09-08. Fan Apps: live HTTP 200 and
+# SHA-256 verification in PkLavc/fan-apps Actions run 49127915741 on 2026-12-13.
+# Only these project routes bypass artifact-file checks; unknown paths do not.
+SEPARATELY_HOSTED_PROJECTS = ("/codepulse-monorepo/", "/fan-apps/")
 # Remove only the legacy keyword paragraph at the end of a document. Accessible
 # labels, carousel descriptions, hidden controls, and all other text are retained.
 TAIL_KEYWORDS = re.compile(r'<div\s+class=[\"\']visually-hidden[\"\']\s*>\s*<p>[^<]*</p>\s*</div>\s*(?=</body>)', re.I)
