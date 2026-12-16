@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   cleanup:
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Run authorized Instagram blog and Store cleanup 2026-12-16 once [ig-cleanup-all-20261216]' && github.run_attempt == 1) }}
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Retry authorized Instagram blog and Store cleanup with publishing credential [ig-cleanup-retry-20261216]' && github.run_attempt == 1) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -33,7 +33,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: PkLavc/blog
-          ref: f15e32d9027c7d8f5da32ae078a4a1ef6e281398
+          ref: f484301d89954dfa1d03d90f3c9bdb2dce638eb0
           token: ${{ secrets.PRIVATE_BLOG_REPO_TOKEN }}
           persist-credentials: false
 
@@ -46,6 +46,7 @@ jobs:
 
       - name: Validate and run
         env:
+          INSTAGRAM_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
           INSTAGRAM_AUDIO_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_AUDIO_ACCESS_TOKEN }}
           INSTAGRAM_BUSINESS_ACCOUNT_ID: ${{ secrets.INSTAGRAM_BUSINESS_ACCOUNT_ID }}
           INSTAGRAM_GRAPH_VERSION: ${{ vars.INSTAGRAM_GRAPH_VERSION || 'v26.0' }}
