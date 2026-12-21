@@ -83,7 +83,21 @@ function pageMetadata(html, route) {
     (attrs.rel || "").toLowerCase().split(/\s+/).includes("alternate") &&
     /^(?:x-default|[a-z]{2,3}(?:-[a-z\d]{2,8})*)$/i.test(attrs.hreflang || "")
   ).map((attrs) => ({ hreflang: attrs.hreflang, href: siteUrl(attrs.href, route) })).filter((attrs) => attrs.href);
-  return { blocked, redirect, loc, alternates };
+  // Generated blog HTML can be republished by automation without an editorial change.
+  // Prefer the article's declared editorial date rather than the sync commit date.
+  const editorialDate = (key) => {
+    const value = metas.find((attrs) => (attrs.property || "").toLowerCase() === key)?.content || "";
+    if (!/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$/.test(value)) return "";
+    const day = value.slice(0, 10);
+    const parsed = new Date(`${day}T00:00:00Z`);
+    if (!Number.isFinite(parsed.valueOf()) || parsed.toISOString().slice(0, 10) !== day ||
+        day > new Date().toISOString().slice(0, 10)) return "";
+    return day;
+  };
+  const published = editorialDate("article:published_time");
+  const modified = editorialDate("article:modified_time");
+  const editorialLastmod = modified && (!published || modified >= published) ? modified : published;
+  return { blocked, redirect, loc, alternates, editorialLastmod };
 }
 
 function gitLastmods() {
@@ -145,7 +159,9 @@ for (const filePath of walk(ROOT)) {
     continue;
   }
   if (pages.has(metadata.loc)) throw new Error(`Duplicate sitemap URL: ${metadata.loc}`);
-  pages.set(metadata.loc, { ...metadata, lastmod: dates.get(toPosix(path.relative(ROOT, filePath))) });
+  const isBlogArticle = /^\/blog\/(?:en|pt|es)\/[^/]+\/[^/]+\/$/.test(route);
+  const lastmod = isBlogArticle ? metadata.editorialLastmod || undefined : dates.get(toPosix(path.relative(ROOT, filePath)));
+  pages.set(metadata.loc, { ...metadata, lastmod });
   fileByRoute.set(new URL(metadata.loc).pathname, filePath);
 }
 
