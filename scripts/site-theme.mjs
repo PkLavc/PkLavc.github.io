@@ -176,6 +176,19 @@ export function makeTheme(primary, secondary = "00d1ff") {
   return { css, recolor, script, html, animation, svgIcon };
 }
 
+// Shared widget controls must also cover the legacy inline homepage CSS and
+// the mirrored blog widget, without touching chat behavior or the blog horizon.
+const skyletControlCss = "\n/* Skylet controls: shared accessible foreground and a solid brand send button. */\n#about-chat-widget .about-chat-actions .about-chat-action-btn {\n    color: #ffffff !important;\n    -webkit-text-fill-color: #ffffff !important;\n    background: rgba(255, 255, 255, .065) !important;\n    border-color: rgba(255, 255, 255, .22) !important;\n}\n#about-chat-widget .about-chat-actions .about-chat-action-btn:hover,\n#about-chat-widget .about-chat-actions .about-chat-action-btn:focus-visible,\n#about-chat-widget .about-chat-actions .about-chat-action-btn.is-active {\n    color: #ffffff !important;\n    background: rgba(var(--brand-rgb-00d1ff), .14) !important;\n    border-color: var(--brand-primary) !important;\n}\n#about-chat-widget .about-chat-voice-slash {\n    background: #ffffff !important;\n    box-shadow: none !important;\n}\n#about-chat-widget .about-chat-send {\n    background: var(--brand-primary) !important;\n    color: #141414 !important;\n    -webkit-text-fill-color: #141414 !important;\n}\n#about-chat-widget .about-chat-send:hover:not(:disabled),\n#about-chat-widget .about-chat-send:focus-visible {\n    background: color-mix(in srgb, var(--brand-primary) 88%, white) !important;\n}\n#about-chat-widget .about-chat-actions .about-chat-action-btn:focus-visible,\n#about-chat-widget .about-chat-send:focus-visible {\n    outline: 2px solid #ffffff;\n    outline-offset: 2px;\n}\n";
+function styleSkyletControls(source) {
+  if (!/\.about-chat-send\s*\{/.test(source) || !/\.about-chat-action-btn\s*\{/.test(source) ||
+      source.includes("/* Skylet controls: shared accessible foreground")) return source;
+  return source + "\n" + skyletControlCss;
+}
+function styleSkyletHtml(source) {
+  return source.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi,
+    (_,open,body,close) => open + styleSkyletControls(body) + close);
+}
+
 function* walk(root) {
   if (!fs.existsSync(root)) return;
   for (const entry of fs.readdirSync(root, {withFileTypes:true})) {
@@ -220,7 +233,8 @@ function blogHtml(source) {
   return out;
 }
 function blogCopy(relative, source) {
-  if (blogTextStyles.test(relative)) return blogTextCss(blogAssetReferences(source));
+  if (blogTextStyles.test(relative)) return styleSkyletControls(blogTextCss(blogAssetReferences(source)));
+  if (relative === "css/skylet-widget.css") return styleSkyletControls(blogAssetReferences(source));
   return /\.(?:css|js)$/i.test(relative) ? blogAssetReferences(source) : source;
 }
 function writeBlogAssets(output, sourceRoot) {
@@ -239,7 +253,7 @@ function writeBlogAssets(output, sourceRoot) {
 function transform(relative, source, theme) {
   if (relative.startsWith(blogPrefix)) return source;
   if (isBlog(relative)) {
-    if (/\.html$/i.test(relative)) return blogHtml(source);
+    if (/\.html$/i.test(relative)) return styleSkyletHtml(blogHtml(source));
     if (/\.css$/i.test(relative)) return blogTextCss(blogAssetReferences(source));
     return /\.js$/i.test(relative) ? blogAssetReferences(source) : source;
   }
@@ -247,8 +261,8 @@ function transform(relative, source, theme) {
   if (/^(?:images\/techstack\/[^/]+\.svg|assets\/icons\/[^/]+\/[^/]+\.svg)$/i.test(relative)) return theme.svgIcon(source);
   if (/^(?:Autotrader|pinterest|lab)\//.test(relative)) return source;
   if (relative === "css/theme.css") return theme.css;
-  if (relative.endsWith(".html")) return theme.html(source);
-  if (relative.endsWith(".css") && !/(?:^|\/)(?:vendor|third-party)\//.test(relative) && !/\.min\.css$/.test(relative)) return theme.recolor(source,true);
+  if (relative.endsWith(".html")) return styleSkyletHtml(theme.html(source));
+  if (relative.endsWith(".css") && !/(?:^|\/)(?:vendor|third-party)\//.test(relative) && !/\.min\.css$/.test(relative)) return styleSkyletControls(theme.recolor(source,true));
   if (ownScript.test(relative)) return theme.script(source, relative === "js/interactive-globe.js");
   if (relative === "manifest.webmanifest" || relative === "favicon.svg" ||
       /^images\/(?:techstack\/[^/]+-icon\.svg|og\/og-default\.svg)$/.test(relative) ||
@@ -348,6 +362,13 @@ export function testTheme() {
   assert.equal(blogCopy("css/blog.css",paintedText),paintedText);
   assert.equal(blogCopy("css/spotlight-navigation.css",".nav{color:#00d1ff}"),".nav{color:#00d1ff}");
   assert.equal(blogCopy("js/blog-horizon.js","new THREE.Color(0x0033ff)"),"new THREE.Color(0x0033ff)");
+  const widget = ".about-chat-action-btn{color:#000}.about-chat-send{background:linear-gradient(#00d1ff,#ff2aaa)}";
+  const fixed = transform("css/skylet-widget.css",widget,theme);
+  assert.match(fixed,/#about-chat-widget \.about-chat-actions \.about-chat-action-btn \{\s*color: #ffffff !important/);
+  assert.match(fixed,/#about-chat-widget \.about-chat-send \{\s*background: var\(--brand-primary\) !important/);
+  assert.equal(styleSkyletControls(fixed),fixed);
+  assert.match(blogCopy("css/skylet-widget.css",widget),/Skylet controls: shared accessible foreground/);
+  assert.match(transform("index.html","<head><style>"+widget+"</style></head>",theme),/Skylet controls: shared accessible foreground/);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
