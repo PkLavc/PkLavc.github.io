@@ -23,7 +23,12 @@ const tones = {
   "50174d": -.76, "0a1928": -.90, "041014": -.95,
   "071015": -.94, "17333e": -.82, "20323c": -.78,
   "0d2026": -.88, "0b1216": -.94, "040c1c": -.95,
-  "1a1a2e": -.84, "16213e": -.82, "0f3460": -.73, "0a4668": -.65
+  "1a1a2e": -.84, "16213e": -.82, "0f3460": -.73, "0a4668": -.65,
+  "75e9ff": 0, "7edff5": 0, "7ce7fb": 0, "6fe7ff": 0,
+  "a5dcff": .48, "5deaff": .25, "0eb0e5": -.12, "0b559f": -.50,
+  "9f78ff": .38, "8b5cf6": .25, "88d6ff": .36,
+  "41b5da": .10, "55cef4": .25, "4db1d3": .14, "5ac2e2": .24,
+  "acf7ff": .66, "68e8ff": .28
 };
 const keyOf = rgb => rgb.map(v => v.toString(16).padStart(2, "0")).join("");
 const rgbOf = key => [0, 2, 4].map(i => parseInt(key.slice(i, i + 2), 16));
@@ -46,6 +51,12 @@ export function makeTheme(primary, secondary = "00d1ff") {
   const palette = Object.fromEntries(Object.entries(tones).map(([key, amount]) => [
     key, (secondaryKeys.has(key) ? secondaryBase : base).map(v => Math.round(amount < 0 ? v * (1 + amount) : v + (255 - v) * amount))
   ]));
+  // One monotonic scale for visitor analytics; both the map and legend
+  // consume the same generated stops. The secondary color is not involved.
+  const visitorHeat = [0.24,0.48,0.72,1].map(weight =>
+    keyOf(base.map(v => Math.round(v*weight)))).concat([
+      keyOf(base.map(v => Math.round(v+(255-v)*.38)))
+    ]);
   const [r,g,b] = base.map(v => v / 255);
   const max = Math.max(r,g,b), min = Math.min(r,g,b), d = max - min;
   const hue = !d ? 0 : 60 * (max === r ? ((g-b)/d+6)%6 : max === g ? (b-r)/d+2 : (r-g)/d+4);
@@ -104,6 +115,7 @@ export function makeTheme(primary, secondary = "00d1ff") {
       (["00d1ff","ff2aaa"].includes(key) ? "" : "  " + token(key) + ": #" + keyOf(value) + ";\n") +
       "  " + rgbToken(key) + ": " + value.join(", ") + ";\n" +
       "  --brand-space-" + key + ": " + value.join(" ") + ";").join("\n") +
+    "\n" + visitorHeat.map((value,i) => "  --brand-visitor-heat-"+i+": #"+value+";").join("\n") +
     "\n  --brand-black-hole-rotation: " + rotation + "deg;\n}\n";
   // Only change color-bearing Lottie properties. Coordinates, time, opacity,
   // masks and geometry are never interpreted as colors. Preserve red/green
@@ -260,6 +272,12 @@ export function createThemeReference(sourceRoot, output, reference) {
 export function testTheme() {
   const theme = makeTheme("ff9900");
   assert.match(theme.css,/--brand-primary: #ff9900;/);
+  assert.match(theme.css,/--brand-visitor-heat-0: #3d2500;/);
+  assert.match(theme.css,/--brand-visitor-heat-1: #7a4900;/);
+  assert.match(theme.css,/--brand-visitor-heat-2: #b86e00;/);
+  assert.match(theme.css,/--brand-visitor-heat-3: #ff9900;/);
+  assert.match(theme.css,/--brand-visitor-heat-4: #ffc061;/);
+  assert.match(makeTheme("2277aa","ff00ff").css,/--brand-visitor-heat-3: #2277aa;/);
   assert.match(theme.css,/--brand-secondary: #00d1ff;/);
   assert.equal(theme.recolor("color:#ff2aaa",true),"color:var(--brand-secondary)");
   assert.equal(theme.recolor("--clr-secondary: #00d1ff;",true),"--clr-secondary: var(--brand-secondary);");

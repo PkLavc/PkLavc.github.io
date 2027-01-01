@@ -241,9 +241,20 @@
     var maxVisits = window.d3.max(state.payload.countries, function(country) {
       return Number(country.visits || 0);
     }) || 1;
+    // Read the exact same five stops as the legend, derived from the brand.
+    // Logarithmic normalization keeps less-visited countries distinguishable.
+    var styles = window.getComputedStyle(document.documentElement);
+    var primary = styles.getPropertyValue('--brand-primary').trim() || styles.getPropertyValue('--clr-primary').trim();
+    var fallback = [0.24, 0.48, 0.72, 1].map(function(amount) {
+      return window.d3.interpolateRgb('#000', primary)(amount);
+    }).concat([window.d3.interpolateRgb(primary, '#fff')(0.38)]);
+    var stops = fallback.map(function(value, index) {
+      return styles.getPropertyValue('--brand-visitor-heat-' + index).trim() || value;
+    });
     var color = window.d3.scaleSequentialLog()
       .domain([1, Math.max(2, maxVisits)])
-      .interpolator(window.d3.interpolateRgbBasis(['#123143', '#00d1ff', '#8b5cf6', '#ff2aaa']));
+      .clamp(true)
+      .interpolator(window.d3.piecewise(window.d3.interpolateRgb, stops));
 
     state.featuresByCode = new Map();
     state.statsByCode = new Map(state.payload.countries.map(function(country) {
@@ -294,7 +305,7 @@
       .attr('d', path)
       .attr('fill', function(feature) {
         var stats = state.statsByCode.get(feature.properties.visitorCode);
-        return stats && stats.visits ? color(Math.max(1, stats.visits)) : '#101b2b';
+        return stats && stats.visits ? color(Math.max(1, stats.visits)) : 'var(--visitor-no-data, #202226)';
       })
       .attr('aria-label', function(feature) {
         var stats = state.statsByCode.get(feature.properties.visitorCode);
