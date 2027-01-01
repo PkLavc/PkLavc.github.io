@@ -245,3 +245,7 @@ flowchart LR
 ## Notes
 
 This README is designed to document the current portfolio site state and provide a full technical overview. If you want, I can also create a smaller `README` for GitHub deployment or a project-specific `README` for developers.
+
+### Browser and home-screen icons
+
+The shared portrait favicon uses a transparent circular crop. The Apple touch icon is opaque on a dark backing because iOS applies its own rounding; Android maskable icons use a separate padded opaque image. The Pages build normalizes icon/manifest links across first-party pages and locales (including blog and Connect), and fingerprints the files for cache invalidation. Existing installed shortcuts may need to be removed and added again.

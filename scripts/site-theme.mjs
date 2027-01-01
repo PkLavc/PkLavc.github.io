@@ -203,7 +203,7 @@ const ownScript = /^(?:js\/(?:home-particles|index|lottie-playback|visitor-map|i
 // editorial text accents follow the primary brand color. Mirror only local theme-bearing resources
 // (not photos, vendor libraries, article data or external brand graphics).
 const blogPrefix = "blog-theme/";
-const blogAssetPattern = /^(?:css\/(?!theme\.css$)[\w.-]+\.css|js\/(?:home-particles|index|lottie-playback|visitor-map|interactive-globe|blog-horizon(?:-loader)?|blog-ads-loader|about-effects|skylet-widget|spotlight-navigation|newsletter|reader-recirculation|blog-related-posts)\.js|images\/(?:lottie\/[^/]+\.json|techstack\/[^/]+\.svg)|assets\/icons\/[^/]+\/[^/]+\.svg|ads\/(?:ads\.css|config\.js|ads\.js|banners\/[^/]+\.svg)|favicon\.svg)$/i;
+const blogAssetPattern = /^(?:css\/(?!theme\.css$)[\w.-]+\.css|js\/(?:home-particles|index|lottie-playback|visitor-map|interactive-globe|blog-horizon(?:-loader)?|blog-ads-loader|about-effects|skylet-widget|spotlight-navigation|newsletter|reader-recirculation|blog-related-posts)\.js|images\/(?:lottie\/[^/]+\.json|techstack\/[^/]+\.svg)|assets\/icons\/[^/]+\/[^/]+\.svg|ads\/(?:ads\.css|config\.js|ads\.js|banners\/[^/]+\.svg))$/i;
 const isBlog = relative => /^(?:(?:pt|es)\/)?blog\//i.test(relative);
 function blogAssetReferences(source) {
   return source.replace(/(^|["'(\s=])((?:https:\/\/pklavc\.com)?\/)((?:css|js|images|assets|ads)\/[a-z0-9_./-]+\.(?:css|js|svg|json)|favicon\.svg)(?![a-z0-9_./-])/gi,
@@ -250,10 +250,29 @@ function writeBlogAssets(output, sourceRoot) {
   const favicon=path.join(sourceRoot,"favicon.svg");
   if (fs.existsSync(favicon)) fs.copyFileSync(favicon,path.join(output,blogPrefix,"favicon.svg"));
 }
+// Use one first-party portrait icon set across browsers and home-screen apps.
+const siteIconLinks = [
+  '<link rel="icon" href="/favicon.ico" sizes="any">',
+  '<link rel="icon" type="image/png" sizes="32x32" href="/images/icons/favicon-32.png">',
+  '<link rel="icon" type="image/svg+xml" href="/favicon.svg">',
+  '<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">',
+  '<link rel="manifest" href="/manifest.webmanifest">'
+].join("\n");
+function siteIcons(html) {
+  return html.replace(/(<head\b[^>]*>)([\s\S]*?)(<\/head\s*>)/i, (_,open,body,close) => {
+    // Leave all other link relations (stylesheet, preload, canonical, etc.) alone.
+    const rest = body.replace(/<link\b[^>]*>/gi, tag => {
+      const match=tag.match(/\brel\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+      const rel=(match?.[1]||match?.[2]||match?.[3]||"").toLowerCase().trim();
+      return /^(?:(?:shortcut\s+)?icon|apple-touch-icon(?:-precomposed)?|manifest)$/.test(rel) ? "" : tag;
+    });
+    return open+rest.replace(/\s+$/,"")+"\n"+siteIconLinks+"\n"+close;
+  });
+}
 function transform(relative, source, theme) {
   if (relative.startsWith(blogPrefix)) return source;
   if (isBlog(relative)) {
-    if (/\.html$/i.test(relative)) return styleSkyletHtml(blogHtml(source));
+    if (/\.html$/i.test(relative)) return siteIcons(styleSkyletHtml(blogHtml(source)));
     if (/\.css$/i.test(relative)) return blogTextCss(blogAssetReferences(source));
     return /\.js$/i.test(relative) ? blogAssetReferences(source) : source;
   }
@@ -261,7 +280,7 @@ function transform(relative, source, theme) {
   if (/^(?:images\/techstack\/[^/]+\.svg|assets\/icons\/[^/]+\/[^/]+\.svg)$/i.test(relative)) return theme.svgIcon(source);
   if (/^(?:Autotrader|pinterest|lab)\//.test(relative)) return source;
   if (relative === "css/theme.css") return theme.css;
-  if (relative.endsWith(".html")) return styleSkyletHtml(theme.html(source));
+  if (relative.endsWith(".html")) return siteIcons(styleSkyletHtml(theme.html(source)));
   if (relative.endsWith(".css") && !/(?:^|\/)(?:vendor|third-party)\//.test(relative) && !/\.min\.css$/.test(relative)) return styleSkyletControls(theme.recolor(source,true));
   if (ownScript.test(relative)) return theme.script(source, relative === "js/interactive-globe.js");
   if (relative === "manifest.webmanifest" || relative === "favicon.svg" ||
@@ -314,6 +333,14 @@ export function createThemeReference(sourceRoot, output, reference) {
 export function testTheme() {
   const theme = makeTheme("ff9900");
   assert.match(theme.css,/--brand-primary: #ff9900;/);
+  const oldIcons='<html><head><link rel="icon" href="/old.svg"><link rel="apple-touch-icon" href="/old.png"><link rel="manifest" href="/old.webmanifest"><link rel="stylesheet" href="/css/global.css"></head></html>';
+  const freshIcons=siteIcons(oldIcons);
+  assert.match(freshIcons,/rel="apple-touch-icon" sizes="180x180" href="\/apple-touch-icon.png"/);
+  assert.match(freshIcons,/rel="manifest" href="\/manifest.webmanifest"/);
+  assert.match(freshIcons,/rel="stylesheet" href="\/css\/global.css"/);
+  assert.equal(freshIcons.includes("/old."),false);
+  assert.equal(siteIcons(freshIcons),freshIcons);
+  assert.match(transform("blog/pt/index.html",oldIcons,theme),/href="\/favicon.svg"/);
   assert.match(theme.css,/--brand-visitor-heat-0: #3d2500;/);
   assert.match(theme.css,/--brand-visitor-heat-1: #7a4900;/);
   assert.match(theme.css,/--brand-visitor-heat-2: #b86e00;/);
