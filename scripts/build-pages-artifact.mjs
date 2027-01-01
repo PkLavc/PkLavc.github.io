@@ -7,6 +7,7 @@ import { generateDiscovery } from "./generate-discovery.mjs";
 import { generateSkyletKnowledge } from "./generate-skylet-knowledge.mjs";
 import { enhanceStoreArtifact } from "./enhance-store-artifact.mjs";
 import { injectStoreTelegramInBlog } from "./inject-blog-store-telegram.mjs";
+import { applySiteTheme, testTheme } from "./site-theme.mjs";
 
 const root = process.cwd();
 const outDir = path.join(root, ".pages-dist");
@@ -280,6 +281,9 @@ function main() {
 
   const files = walkFiles(outDir);
   const totalBytes = files.reduce((sum, file) => sum + fs.statSync(file).size, 0);
+  testTheme();
+  const themedFiles = applySiteTheme(outDir, root);
+  console.log(`Brand theme: ${themedFiles} file(s) normalized from css/theme.css.`);
   const cacheStats = updateCacheBusting();
   const finalFiles = walkFiles(outDir);
   const finalBytes = finalFiles.reduce((sum, file) => sum + fs.statSync(file).size, 0);

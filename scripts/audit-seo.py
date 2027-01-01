@@ -17,6 +17,8 @@ import json
 from pathlib import Path
 import re
 import sys
+import subprocess
+import tempfile
 from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
 import xml.etree.ElementTree as ET
@@ -480,6 +482,9 @@ class Audit:
                 self.report("robots-sitemap", f"robots.txt sitemap missing: {url}")
 
     def comparison_source_file(self, source, relative):
+        reference = getattr(self, "theme_reference", None)
+        if reference is not None and (reference / relative).is_file():
+            return reference / relative
         original = source / relative
         if original.is_file():
             return original
@@ -494,6 +499,17 @@ class Audit:
 
     def compare_source(self):
         source = self.args.compare_source.resolve()
+        with tempfile.TemporaryDirectory(prefix="pklavc-theme-audit-") as directory:
+            self.theme_reference = Path(directory)
+            compiler = source / "scripts" / "site-theme.mjs"
+            if compiler.is_file():
+                subprocess.run(["node", str(compiler), "--reference", str(source), str(self.root), directory], check=True)
+            try:
+                self.compare_themed_source(source)
+            finally:
+                self.theme_reference = None
+
+    def compare_themed_source(self, source):
         for path in self.pages:
             relative = path.relative_to(self.root)
             original = self.comparison_source_file(source, relative)
