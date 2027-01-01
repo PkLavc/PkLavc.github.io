@@ -105,7 +105,63 @@ export function makeTheme(primary, secondary = "00d1ff") {
       "  " + rgbToken(key) + ": " + value.join(", ") + ";\n" +
       "  --brand-space-" + key + ": " + value.join(" ") + ";").join("\n") +
     "\n  --brand-black-hole-rotation: " + rotation + "deg;\n}\n";
-  return { css, recolor, script, html };
+  // Only change color-bearing Lottie properties. Coordinates, time, opacity,
+  // masks and geometry are never interpreted as colors. Preserve red/green
+  // state colors and neutral whites/blacks.
+  function iconColor(rgb) {
+    if (rgb.length < 3 || !rgb.slice(0,3).every(v => Number.isFinite(v) && v >= 0 && v <= 1)) return null;
+    const [r,g,b] = rgb.slice(0,3);
+    const max = Math.max(r,g,b), min = Math.min(r,g,b), delta = max-min;
+    if (max < .20 || delta < .15 || (delta/max) < .20) return null;
+    const h = 60*(max === r ? ((g-b)/delta+6)%6 : max === g ? (b-r)/delta+2 : (r-g)/delta+4);
+    if (h < 165 || h > 250) return null;
+    // All site-owned monochrome blue/cyan icon strokes follow the primary
+    // brand color, rather than the secondary or an approximate CSS filter.
+    return base.map(v => +(v/255).toFixed(10));
+  }
+  function animation(source) {
+    const data = JSON.parse(source);
+    let changed = false;
+    function arrayColor(values, offset=0) {
+      if (!Array.isArray(values)) return;
+      const newColor = iconColor(values.slice(offset,offset+3));
+      if (newColor && newColor.some((v,i)=>Math.abs(v-values[offset+i])>1e-8)) {
+        values.splice(offset,3,...newColor);
+        changed = true;
+      }
+    }
+    function property(prop, convert) {
+      if (!prop || !Array.isArray(prop.k)) return;
+      if (typeof prop.k[0] === "number") convert(prop.k);
+      else for (const frame of prop.k) {
+        if (Array.isArray(frame?.s)) convert(frame.s);
+        if (Array.isArray(frame?.e)) convert(frame.e);
+      }
+    }
+    function visit(value) {
+      if (!value || typeof value !== "object") return;
+      if (value.ty === "fl" || value.ty === "st") property(value.c, arrayColor);
+      if ((value.ty === "gf" || value.ty === "gs") && value.g && Number.isInteger(value.g.p)) {
+        property(value.g.k, values => {
+          for (let i=0;i<value.g.p && 4*i+3<values.length;i++) arrayColor(values,4*i+1);
+        });
+      }
+      if (typeof value.sc === "string" && /^#[0-9a-f]{6}$/i.test(value.sc)) {
+        const rgb = iconColor(rgbOf(value.sc.slice(1)).map(v=>v/255));
+        if (rgb) { value.sc = "#"+keyOf(rgb.map(v=>Math.round(v*255))); changed = true; }
+      }
+      for (const child of Object.values(value)) visit(child);
+    }
+    visit(data);
+    return changed ? JSON.stringify(data) + "\n" : source;
+  }
+  function svgIcon(source) {
+    return source.replace(/#([0-9a-f]{6})(?![0-9a-f\w-])/gi, (match,key) => {
+      const next=iconColor(rgbOf(key).map(v=>v/255));
+      return next ? "#"+keyOf(next.map(v=>Math.round(v*255))) : match;
+    });
+  }
+  return { css, recolor, script, html, animation, svgIcon };
 }
 
 function* walk(root) {
@@ -118,7 +174,37 @@ function* walk(root) {
 }
 
 const ownScript = /^(?:js\/(?:home-particles|index|lottie-playback|visitor-map|interactive-globe|blog-horizon|about-effects|skylet-widget|spotlight-navigation)\.js|store\/assets\/(?:store-runtime|spotlight-navigation)\.js|ads\/(?:config|ads)\.js)$/;
+// The blog intentionally keeps its pre-rebrand palette, including the original
+// horizon shader and all shared assets. Mirror only local theme-bearing resources
+// (not photos, vendor libraries, article data or external brand graphics).
+const blogPrefix = "blog-theme/";
+const blogAssetPattern = /^(?:css\/(?!theme\.css$)[\w.-]+\.css|js\/(?:home-particles|index|lottie-playback|visitor-map|interactive-globe|blog-horizon(?:-loader)?|blog-ads-loader|about-effects|skylet-widget|spotlight-navigation|newsletter|reader-recirculation|blog-related-posts)\.js|images\/(?:lottie\/[^/]+\.json|techstack\/[^/]+\.svg)|assets\/icons\/[^/]+\/[^/]+\.svg|ads\/(?:ads\.css|config\.js|ads\.js|banners\/[^/]+\.svg)|favicon\.svg)$/i;
+const isBlog = relative => /^(?:(?:pt|es)\/)?blog\//i.test(relative);
+function blogAssetReferences(source) {
+  return source.replace(/(^|["'(\s=])((?:https:\/\/pklavc\.com)?\/)((?:css|js|images|assets|ads)\/[a-z0-9_./-]+\.(?:css|js|svg|json)|favicon\.svg)(?![a-z0-9_./-])/gi,
+    (match,boundary,origin,relative) => blogAssetPattern.test(relative) ? boundary+origin+blogPrefix+relative : match);
+}
+function blogCopy(relative, source) {
+  return /\.(?:css|js)$/i.test(relative) ? blogAssetReferences(source) : source;
+}
+function writeBlogAssets(output, sourceRoot) {
+  for (const folder of ["css","js","images/lottie","images/techstack","assets/icons","ads"]) {
+    for (const file of walk(path.join(sourceRoot,folder))) {
+      const relative=path.relative(sourceRoot,file).split(path.sep).join("/");
+      if (!blogAssetPattern.test(relative)) continue;
+      const target=path.join(output,blogPrefix,relative);
+      fs.mkdirSync(path.dirname(target),{recursive:true});
+      fs.writeFileSync(target,blogCopy(relative,fs.readFileSync(file,"utf8")));
+    }
+  }
+  const favicon=path.join(sourceRoot,"favicon.svg");
+  if (fs.existsSync(favicon)) fs.copyFileSync(favicon,path.join(output,blogPrefix,"favicon.svg"));
+}
 function transform(relative, source, theme) {
+  if (relative.startsWith(blogPrefix)) return source;
+  if (isBlog(relative)) return /\.(?:html|css|js)$/i.test(relative) ? blogAssetReferences(source) : source;
+  if (/^images\/lottie\/[^/]+\.json$/i.test(relative)) return theme.animation(source);
+  if (/^(?:images\/techstack\/[^/]+\.svg|assets\/icons\/[^/]+\/[^/]+\.svg)$/i.test(relative)) return theme.svgIcon(source);
   if (/^(?:Autotrader|pinterest|lab)\//.test(relative)) return source;
   if (relative === "css/theme.css") return theme.css;
   if (relative.endsWith(".html")) return theme.html(source);
@@ -134,11 +220,14 @@ export function applySiteTheme(output, sourceRoot) {
   const {primary,secondary} = readBrand(sourceRoot);
   const theme = makeTheme(primary,secondary);
   let changed = 0;
+  writeBlogAssets(output,sourceRoot);
   for (const file of walk(output)) {
     const relative = path.relative(output,file).split(path.sep).join("/");
-    if (!/\.(?:html|css|js|svg|webmanifest)$/.test(relative)) continue;
-    if (relative.endsWith(".svg") && !/^(?:favicon\.svg|images\/(?:techstack|og)\/|ads\/banners\/)/.test(relative)) continue;
-    if (relative.endsWith(".js") && !ownScript.test(relative)) continue;
+    if (relative.startsWith(blogPrefix)) continue;
+    if (!/\.(?:html|css|js|svg|webmanifest|json)$/.test(relative)) continue;
+    if (relative.endsWith(".json") && !/^images\/lottie\/[^/]+\.json$/i.test(relative)) continue;
+    if (relative.endsWith(".svg") && !/^(?:favicon\.svg|images\/(?:techstack|og)\/|assets\/icons\/|ads\/banners\/)/.test(relative)) continue;
+    if (relative.endsWith(".js") && !ownScript.test(relative) && !isBlog(relative)) continue;
     const original = fs.readFileSync(file,"utf8");
     const result = transform(relative,original,theme);
     if (original !== result) { fs.writeFileSync(file,result); changed++; }
@@ -154,11 +243,14 @@ export function createThemeReference(sourceRoot, output, reference) {
   for (const file of walk(output)) {
     const relative = path.relative(output,file).split(path.sep).join("/");
     if (!/\.(?:html|css)$/.test(relative)) continue;
-    const source = path.join(sourceRoot,relative);
+    const mirrored = relative.startsWith(blogPrefix);
+    const originalPath = mirrored ? relative.slice(blogPrefix.length) : relative;
+    if (mirrored && !blogAssetPattern.test(originalPath)) continue;
+    const source = path.join(sourceRoot,originalPath);
     if (!fs.existsSync(source) || !fs.statSync(source).isFile()) continue;
     const original = fs.readFileSync(source,"utf8");
-    const result = transform(relative,original,theme);
-    if (result === original) continue;
+    const result = mirrored ? blogCopy(originalPath,original) : transform(relative,original,theme);
+    if (!mirrored && result === original) continue;
     const target = path.join(reference,relative);
     fs.mkdirSync(path.dirname(target),{recursive:true});
     fs.writeFileSync(target,result);
@@ -184,6 +276,25 @@ export function testTheme() {
   assert.match(result,/<code>#00d1ff<\/code>/);
   assert.equal(theme.html(result),result);
   assert.match(makeTheme("2277aa").css,/--brand-primary: #2277aa;/);
+  const icon = {layers:[{shapes:[{ty:"st",c:{a:0,k:[0,.8196078431,1,1]}},{ty:"fl",c:{a:0,k:[.294,.882,.925,1]}},{ty:"fl",c:{a:0,k:[1,0,0,1]}},{ty:"tr",p:{k:[0,.8196078431,1,1]}},{ty:"gs",g:{p:2,k:{a:0,k:[0,0,.8196078431,1,1,1,0,0,0,.5,1,1]}}}]}]};
+  const painted = JSON.parse(theme.animation(JSON.stringify(icon))).layers[0].shapes;
+  assert.deepEqual(painted[0].c.k,[1,.6,0,1]);
+  assert.deepEqual(painted[1].c.k,[1,.6,0,1]);
+  assert.deepEqual(painted[2],icon.layers[0].shapes[2]);
+  assert.deepEqual(painted[3],icon.layers[0].shapes[3]);
+  assert.deepEqual(painted[4].g.k.k,[0,1,.6,0,1,1,0,0,0,.5,1,1]);
+  assert.equal(theme.svgIcon('<path stroke="#00d1ff"/>'),'<path stroke="#ff9900"/>');
+  const blog = '<head><link rel="stylesheet" href="/css/global.css"><style>.hero{color:#00d1ff}</style></head><body><script src="/js/blog-horizon.js"></script><img src="/images/lottie/copy.json"><a href="/blog/pt/">Blog</a></body>';
+  const originalBlog = transform("blog/pt/index.html",blog,theme);
+  assert.match(originalBlog,/\/blog-theme\/css\/global\.css/);
+  assert.match(originalBlog,/\/blog-theme\/js\/blog-horizon\.js/);
+  assert.match(originalBlog,/\/blog-theme\/images\/lottie\/copy\.json/);
+  assert.match(originalBlog,/color:#00d1ff/);
+  assert.match(originalBlog,/href="\/blog\/pt\/"/);
+  assert.equal(originalBlog.includes("/css/theme.css"),false);
+  assert.equal(blogAssetReferences(originalBlog),originalBlog);
+  assert.equal(transform("blog-theme/css/global.css","color:#00d1ff",theme),"color:#00d1ff");
+  assert.equal(blogCopy("js/index.js","src='/images/lottie/copy.json'"),"src='/blog-theme/images/lottie/copy.json'");
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

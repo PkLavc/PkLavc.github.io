@@ -190,7 +190,7 @@ class VisualSnapshot(HTMLParser):
             self.special = tag
         stylesheet = tag == "link" and "stylesheet" in (values.get("rel") or "").split()
         if (self.in_head and stylesheet and self.allow_ad_injection
-                and re.fullmatch(r"/ads/ads\.css(?:\?v=[A-Za-z0-9._-]+)?", values.get("href") or "")):
+                and re.fullmatch(r"/(?:blog-theme/)?ads/ads\.css(?:\?v=[A-Za-z0-9._-]+)?", values.get("href") or "")):
             return
         if self.body or self.special or stylesheet:
             if tag in {"meta", "title"} or (tag == "link" and not stylesheet):
@@ -255,7 +255,7 @@ class VisualSnapshot(HTMLParser):
         values = dict(attrs)
         if len(attrs) == 2 and set(values) == {"src", "defer"}:
             return (values["defer"] is None
-                    and bool(re.fullmatch(r"/ads/(?:config|ads)\.js(?:\?v=[A-Za-z0-9._-]+)?", values["src"] or ""))
+                    and bool(re.fullmatch(r"/(?:blog-theme/)?ads/(?:config|ads)\.js(?:\?v=[A-Za-z0-9._-]+)?", values["src"] or ""))
                     and not script.strip())
         if attrs:
             return False
