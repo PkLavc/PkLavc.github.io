@@ -186,8 +186,8 @@ function* walk(root) {
 }
 
 const ownScript = /^(?:js\/(?:home-particles|index|lottie-playback|visitor-map|interactive-globe|blog-horizon|about-effects|skylet-widget|spotlight-navigation)\.js|store\/assets\/(?:store-runtime|spotlight-navigation)\.js|ads\/(?:config|ads)\.js)$/;
-// The blog intentionally keeps its pre-rebrand palette, including the original
-// horizon shader and all shared assets. Mirror only local theme-bearing resources
+// The blog keeps its original blue horizon, backgrounds and graphics, while
+// editorial text accents follow the primary brand color. Mirror only local theme-bearing resources
 // (not photos, vendor libraries, article data or external brand graphics).
 const blogPrefix = "blog-theme/";
 const blogAssetPattern = /^(?:css\/(?!theme\.css$)[\w.-]+\.css|js\/(?:home-particles|index|lottie-playback|visitor-map|interactive-globe|blog-horizon(?:-loader)?|blog-ads-loader|about-effects|skylet-widget|spotlight-navigation|newsletter|reader-recirculation|blog-related-posts)\.js|images\/(?:lottie\/[^/]+\.json|techstack\/[^/]+\.svg)|assets\/icons\/[^/]+\/[^/]+\.svg|ads\/(?:ads\.css|config\.js|ads\.js|banners\/[^/]+\.svg)|favicon\.svg)$/i;
@@ -196,7 +196,31 @@ function blogAssetReferences(source) {
   return source.replace(/(^|["'(\s=])((?:https:\/\/pklavc\.com)?\/)((?:css|js|images|assets|ads)\/[a-z0-9_./-]+\.(?:css|js|svg|json)|favicon\.svg)(?![a-z0-9_./-])/gi,
     (match,boundary,origin,relative) => blogAssetPattern.test(relative) ? boundary+origin+blogPrefix+relative : match);
 }
+// Change foreground declarations only; do not run the general recolorer on
+// the blog's landscape, card backgrounds, navigation icons or editorial states.
+const blogTextStyles = /^(?:css\/(?:blog|global|newsletter|reader-recirculation)\.css)$/i;
+function blogTextCss(source) {
+  const blue = new Set(["00d1ff","00a8cc","68e8ff","2eddff","13d8ff","00d8ff","00f3ff","7ecfff","6ad7ff","75e9ff","7edff5","7ce7fb","6fe7ff","50e3e9"]);
+  const textAccent = /^(?:var\(\s*--clr-primary(?:-variant)?(?:\s*,\s*#[0-9a-f]{3,8})?\s*\)|#(?:[0-9a-f]{6}))$/i;
+  return source.replace(/(^|[;{]\s*)(\s*(?:color|-webkit-text-fill-color)\s*:\s*)([^;}\r\n]+?)(\s*!important)?(\s*)(?=[;}]|$)/gim,
+    (match,start,prop,value,important,space) => {
+      const v=value.trim();
+      if (!textAccent.test(v)) return match;
+      if (v[0]==="#" && !blue.has(v.slice(1).toLowerCase()) && !["ff4b7d","ff2aaa"].includes(v.slice(1).toLowerCase())) return match;
+      return start+prop+"var(--brand-primary)"+(important||"")+space;
+    }).replace(/(text-shadow\s*:[^;{}]*?)rgba\(\s*(?:255\s*,\s*75\s*,\s*125|46\s*,\s*221\s*,\s*255)\s*,\s*([\d.]+)\s*\)/gi,
+      (_,prefix,alpha)=>prefix+"rgba(var(--brand-rgb-00d1ff), "+alpha+")");
+}
+function blogHtml(source) {
+  let out=blogAssetReferences(source)
+    .replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi,(_,open,body,close)=>open+blogTextCss(body)+close)
+    .replace(/(\bstyle\s*=\s*)(["'])([\s\S]*?)\2/gi,(_,prefix,quote,body)=>prefix+quote+blogTextCss(body)+quote);
+  if (/<\/head\s*>/i.test(out) && !/href=["']\/css\/theme\.css(?:\?[^"']*)?["']/i.test(out))
+    out=out.replace(/<\/head\s*>/i,'<link rel="stylesheet" href="/css/theme.css">\n</head>');
+  return out;
+}
 function blogCopy(relative, source) {
+  if (blogTextStyles.test(relative)) return blogTextCss(blogAssetReferences(source));
   return /\.(?:css|js)$/i.test(relative) ? blogAssetReferences(source) : source;
 }
 function writeBlogAssets(output, sourceRoot) {
@@ -214,7 +238,11 @@ function writeBlogAssets(output, sourceRoot) {
 }
 function transform(relative, source, theme) {
   if (relative.startsWith(blogPrefix)) return source;
-  if (isBlog(relative)) return /\.(?:html|css|js)$/i.test(relative) ? blogAssetReferences(source) : source;
+  if (isBlog(relative)) {
+    if (/\.html$/i.test(relative)) return blogHtml(source);
+    if (/\.css$/i.test(relative)) return blogTextCss(blogAssetReferences(source));
+    return /\.js$/i.test(relative) ? blogAssetReferences(source) : source;
+  }
   if (/^images\/lottie\/[^/]+\.json$/i.test(relative)) return theme.animation(source);
   if (/^(?:images\/techstack\/[^/]+\.svg|assets\/icons\/[^/]+\/[^/]+\.svg)$/i.test(relative)) return theme.svgIcon(source);
   if (/^(?:Autotrader|pinterest|lab)\//.test(relative)) return source;
@@ -307,12 +335,19 @@ export function testTheme() {
   assert.match(originalBlog,/\/blog-theme\/css\/global\.css/);
   assert.match(originalBlog,/\/blog-theme\/js\/blog-horizon\.js/);
   assert.match(originalBlog,/\/blog-theme\/images\/lottie\/copy\.json/);
-  assert.match(originalBlog,/color:#00d1ff/);
+  assert.match(originalBlog,/color:var\(--brand-primary\)/);
   assert.match(originalBlog,/href="\/blog\/pt\/"/);
-  assert.equal(originalBlog.includes("/css/theme.css"),false);
+  assert.equal(originalBlog.includes("/css/theme.css"),true);
+  assert.equal(blogHtml(originalBlog),originalBlog);
   assert.equal(blogAssetReferences(originalBlog),originalBlog);
   assert.equal(transform("blog-theme/css/global.css","color:#00d1ff",theme),"color:#00d1ff");
   assert.equal(blogCopy("js/index.js","src='/images/lottie/copy.json'"),"src='/blog-theme/images/lottie/copy.json'");
+  const sample=".hero{color:#ff4b7d;text-shadow:0 0 32px rgba(255,75,125,.25);background:linear-gradient(#0033ff,#ff0066)}.kicker{color:#68e8ff}.post a{color:var(--clr-primary,#00d1ff) !important}.status{color:#ffd58a}.text{color:#fff}";
+  const paintedText=blogCopy("css/blog.css",sample);
+  assert.equal(paintedText,".hero{color:var(--brand-primary);text-shadow:0 0 32px rgba(var(--brand-rgb-00d1ff), .25);background:linear-gradient(#0033ff,#ff0066)}.kicker{color:var(--brand-primary)}.post a{color:var(--brand-primary) !important}.status{color:#ffd58a}.text{color:#fff}");
+  assert.equal(blogCopy("css/blog.css",paintedText),paintedText);
+  assert.equal(blogCopy("css/spotlight-navigation.css",".nav{color:#00d1ff}"),".nav{color:#00d1ff}");
+  assert.equal(blogCopy("js/blog-horizon.js","new THREE.Color(0x0033ff)"),"new THREE.Color(0x0033ff)");
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
