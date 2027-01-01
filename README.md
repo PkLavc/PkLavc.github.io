@@ -11,7 +11,7 @@ See [SEO-AUDIT.md](SEO-AUDIT.md) for verified findings, current crawler guidance
 
 ## Brand theme
 
-Edit only `--brand-primary` in `css/theme.css` (six-digit hex), then run `node scripts/build-pages-artifact.mjs`. The build derives accent tones, RGB transparencies, selected first-party animation colors and the About black-hole hue; it also normalizes legacy embedded CSS and compiled blog/store pages. Third-party logos and functional status colors are not globally hue-shifted. Validate the theme compiler with `node scripts/site-theme.mjs --test`. The visual SEO audit independently applies the same theme transformation to the source reference before comparison. Separate hosted applications and fixed photographic assets are outside the theme compiler.
+Edit `--brand-primary` and `--brand-secondary` in `css/theme.css` (six-digit hex), then run `node scripts/build-pages-artifact.mjs`. The build derives accent tones, RGB transparencies, selected first-party animation colors and the About black-hole hue; it also normalizes legacy embedded CSS and compiled blog/store pages. Third-party logos and functional status colors are not globally hue-shifted. Validate the theme compiler with `node scripts/site-theme.mjs --test`. The visual SEO audit independently applies the same theme transformation to the source reference before comparison. The former cyan accents map to the primary color, and former pink brand accents to the secondary color. Selene’s moon drawing and CSS glow retain their original pink palette. Separate hosted applications and fixed photographic assets are outside the theme compiler.
 
 ## Overview
 
@@ -169,7 +169,7 @@ Implemented JSON-LD schema types:
 
 The design uses:
 
-- a dark theme with one brand color in `css/theme.css`, compiled into CSS, legacy inline styles and selected graphics by `scripts/site-theme.mjs`
+- a dark theme with two brand colors in `css/theme.css`, compiled into CSS, legacy inline styles and selected graphics by `scripts/site-theme.mjs`
 - particle animation in the hero section
 - social media icon links for GitHub, LinkedIn, and email
 - skill badges and technology icons in the core profile panel

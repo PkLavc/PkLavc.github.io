@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 // Explicit migration palette: site-owned accent, glow and surface colors only.
 // The legacy values are lookup keys, not independent theme settings.
 const tones = {
-  "00d1ff": 0, "00a8cc": -.2, "ff2aaa": .12,
+  "00d1ff": 0, "00a8cc": -.2, "ff2aaa": 0,
   "13d8ff": .08, "ff4fb8": .22, "8d6bff": .30,
   "00d8ff": 0, "00f3ff": .09, "50e3e9": .18,
   "91fbfa": .55, "7cebed": .40, "7ee5f1": .40,
@@ -27,21 +27,24 @@ const tones = {
 };
 const keyOf = rgb => rgb.map(v => v.toString(16).padStart(2, "0")).join("");
 const rgbOf = key => [0, 2, 4].map(i => parseInt(key.slice(i, i + 2), 16));
-const token = key => key === "00d1ff" ? "--brand-primary" : "--brand-tone-" + key;
+// Former pink accents and related violet shades now derive from secondary blue.
+const secondaryKeys = new Set(["ff2aaa","ff4fb8","8d6bff","ff9bd2","f235a1","541555","ff42ad","ff0066","7767ff","8f4bff","fff7fd","120717","50174d"]);
+const token = key => key === "00d1ff" ? "--brand-primary" : key === "ff2aaa" ? "--brand-secondary" : "--brand-tone-" + key;
 const rgbToken = key => "--brand-rgb-" + key;
 
 export function readBrand(root) {
   const source = fs.readFileSync(path.join(root, "css/theme.css"), "utf8");
-  const matches = [...source.matchAll(/--brand-primary\s*:\s*#([0-9a-f]{6})\s*;/gi)];
-  if (matches.length !== 1) throw new Error("css/theme.css must declare exactly one six-digit --brand-primary.");
-  return matches[0][1].toLowerCase();
+  const matches = [...source.matchAll(/--brand-(primary|secondary)\s*:\s*#([0-9a-f]{6})\s*;/gi)];
+  const values = Object.fromEntries(matches.map(m => [m[1].toLowerCase(),m[2].toLowerCase()]));
+  if (matches.length !== 2 || !values.primary || !values.secondary) throw new Error("css/theme.css must declare one six-digit primary and secondary color.");
+  return values;
 }
 
-export function makeTheme(primary) {
-  if (!/^[0-9a-f]{6}$/i.test(primary)) throw new Error("Invalid brand color.");
-  const base = rgbOf(primary);
+export function makeTheme(primary, secondary = "00d1ff") {
+  if (![primary,secondary].every(v => /^[0-9a-f]{6}$/i.test(v))) throw new Error("Invalid brand color.");
+  const base = rgbOf(primary), secondaryBase = rgbOf(secondary);
   const palette = Object.fromEntries(Object.entries(tones).map(([key, amount]) => [
-    key, base.map(v => Math.round(amount < 0 ? v * (1 + amount) : v + (255 - v) * amount))
+    key, (secondaryKeys.has(key) ? secondaryBase : base).map(v => Math.round(amount < 0 ? v * (1 + amount) : v + (255 - v) * amount))
   ]));
   const [r,g,b] = base.map(v => v / 255);
   const max = Math.max(r,g,b), min = Math.min(r,g,b), d = max - min;
@@ -52,6 +55,7 @@ export function makeTheme(primary) {
   const spacePattern = /\b(rgb|rgba)\(\s*(\d{1,3})\s+(\d{1,3})\s+(\d{1,3})(\s*\/|\s*\))/gi;
   const validKey = (r,g,b) => [r,g,b].every(v => +v <= 255) ? keyOf([+r,+g,+b]) : "";
   function recolor(text, css = false) {
+    if (css) text = text.replace(/(--clr-secondary\s*:\s*)#(?:00d1ff|ff2aaa)\b/gi, "$1var(--brand-secondary)");
     return text.replace(hexPattern, (match, raw, alpha) => {
       const key = raw.toLowerCase();
       if (!Object.hasOwn(palette, key)) return match;
@@ -68,7 +72,13 @@ export function makeTheme(primary) {
       return kind + "(" + (css ? "var(--brand-space-" + key + ")" : palette[key].join(" ")) + end;
     });
   }
-  function script(text) {
+  function script(text, preserveSelene = false) {
+    if (preserveSelene) {
+      const start = text.indexOf("    function drawSelene(");
+      const end = text.indexOf("    function render(", start);
+      if (start < 0 || end < 0) throw new Error("Selene drawing boundary not found.");
+      return script(text.slice(0,start)) + text.slice(start,end) + script(text.slice(end));
+    }
     return recolor(text).replace(/\b0x([0-9a-f]{6})\b/gi, (match, raw) =>
       Object.hasOwn(palette, raw.toLowerCase()) ? "0x" + keyOf(palette[raw.toLowerCase()]) : match)
       .replace(/Math\.round\(255 \* pinkAmount\) \+ ' ' \+ Math\.round\(209 - 167 \* pinkAmount\) \+ ' ' \+ Math\.round\(255 - 85 \* pinkAmount\)/g,
@@ -89,9 +99,9 @@ export function makeTheme(primary) {
     }
     return result;
   }
-  const css = ":root {\n  --brand-primary: #" + primary + ";\n" +
+  const css = ":root {\n  --brand-primary: #" + primary + ";\n  --brand-secondary: #" + secondary + ";\n  --selene-pink: #ff2aaa;\n  --selene-pink-rgb: 255, 42, 170;\n" +
     Object.entries(palette).map(([key,value]) =>
-      (key === "00d1ff" ? "" : "  " + token(key) + ": #" + keyOf(value) + ";\n") +
+      (["00d1ff","ff2aaa"].includes(key) ? "" : "  " + token(key) + ": #" + keyOf(value) + ";\n") +
       "  " + rgbToken(key) + ": " + value.join(", ") + ";\n" +
       "  --brand-space-" + key + ": " + value.join(" ") + ";").join("\n") +
     "\n  --brand-black-hole-rotation: " + rotation + "deg;\n}\n";
@@ -113,7 +123,7 @@ function transform(relative, source, theme) {
   if (relative === "css/theme.css") return theme.css;
   if (relative.endsWith(".html")) return theme.html(source);
   if (relative.endsWith(".css") && !/(?:^|\/)(?:vendor|third-party)\//.test(relative) && !/\.min\.css$/.test(relative)) return theme.recolor(source,true);
-  if (ownScript.test(relative)) return theme.script(source);
+  if (ownScript.test(relative)) return theme.script(source, relative === "js/interactive-globe.js");
   if (relative === "manifest.webmanifest" || relative === "favicon.svg" ||
       /^images\/(?:techstack\/[^/]+-icon\.svg|og\/og-default\.svg)$/.test(relative) ||
       /^ads\/banners\/[^/]+\.svg$/.test(relative)) return theme.recolor(source);
@@ -121,7 +131,8 @@ function transform(relative, source, theme) {
 }
 
 export function applySiteTheme(output, sourceRoot) {
-  const theme = makeTheme(readBrand(sourceRoot));
+  const {primary,secondary} = readBrand(sourceRoot);
+  const theme = makeTheme(primary,secondary);
   let changed = 0;
   for (const file of walk(output)) {
     const relative = path.relative(output,file).split(path.sep).join("/");
@@ -138,7 +149,8 @@ export function applySiteTheme(output, sourceRoot) {
 // Independently derive expected HTML/CSS from the checked-out source for SEO
 // visual-contract auditing. Never use transformed artifact bytes as expected data.
 export function createThemeReference(sourceRoot, output, reference) {
-  const theme = makeTheme(readBrand(sourceRoot));
+  const {primary,secondary} = readBrand(sourceRoot);
+  const theme = makeTheme(primary,secondary);
   for (const file of walk(output)) {
     const relative = path.relative(output,file).split(path.sep).join("/");
     if (!/\.(?:html|css)$/.test(relative)) continue;
@@ -156,6 +168,12 @@ export function createThemeReference(sourceRoot, output, reference) {
 export function testTheme() {
   const theme = makeTheme("ff9900");
   assert.match(theme.css,/--brand-primary: #ff9900;/);
+  assert.match(theme.css,/--brand-secondary: #00d1ff;/);
+  assert.equal(theme.recolor("color:#ff2aaa",true),"color:var(--brand-secondary)");
+  assert.equal(theme.recolor("--clr-secondary: #00d1ff;",true),"--clr-secondary: var(--brand-secondary);");
+  assert.equal(theme.script('["#00d1ff","#ff2aaa"]'),'["#ff9900","#00d1ff"]');
+  assert.equal(theme.script("    function drawSelene() { moon('#ff9bd2'); }\n    function render() { glow('#ff2aaa'); }",true),"    function drawSelene() { moon('#ff9bd2'); }\n    function render() { glow('#00d1ff'); }");
+  assert.match(makeTheme("ff9900","abcdef").css,/--brand-secondary: #abcdef;/);
   assert.equal(theme.recolor("color:#00d1ff;background:rgba(0, 209, 255,.25)",true),
     "color:var(--brand-primary);background:rgba(var(--brand-rgb-00d1ff),.25)");
   assert.equal(theme.recolor("color:#ff0000;fill:#00ff00",true),"color:#ff0000;fill:#00ff00");
